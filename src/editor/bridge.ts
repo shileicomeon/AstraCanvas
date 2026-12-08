@@ -1585,7 +1585,7 @@ export const BRIDGE_SCRIPT = String.raw`
    * 阻止后续处理器，否则预览模式下点链接会跳走、设计模式下会被当成选中元素。
    */
   window.addEventListener('click', function (e) {
-    if (!commentMode || specMode || multiMode) return;
+    if (aiClicking || !commentMode || specMode || multiMode) return;
     if (e.target && e.target.closest && e.target.closest('[data-ps-overlay]')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1725,14 +1725,15 @@ export const BRIDGE_SCRIPT = String.raw`
   }
 
   document.addEventListener('click', function (e) {
-    if (aiClicking || multiMode || specMode) return;
+    if (!aiClicking && (multiMode || specMode)) return;
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
     var href = a.getAttribute('href') || '';
     if (/^(javascript:|mailto:|tel:|data:)/i.test(href)) return;
     if ((a.getAttribute('target') || '') === '_blank' && !window.__PS_PROTOTYPE__) return;
     e.preventDefault();
-    if (mode !== 'preview') return; // 设计模式下只阻断跳转，不做 hash 滚动，避免画布跟着跑
+    // 定位评论和 AI 点击也需接管链接，避免 srcdoc 的原生跳转替换画布。
+    if (!aiClicking && mode !== 'preview') return;
     if (window.__PS_PROTOTYPE__ && window.__PS_PROTOTYPE__.navigate(href)) return;
     if (href.charAt(0) === '#') {
       var id = href.slice(1);
@@ -1744,7 +1745,7 @@ export const BRIDGE_SCRIPT = String.raw`
   }, true);
 
   document.addEventListener('click', function (e) {
-    if (!specMode) return;
+    if (aiClicking || !specMode) return;
     if (e.target && e.target.closest && e.target.closest('[data-ps-overlay]')) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1754,7 +1755,7 @@ export const BRIDGE_SCRIPT = String.raw`
   }, true);
 
   document.addEventListener('click', function (e) {
-    if (!multiMode) return;
+    if (aiClicking || !multiMode) return;
     if (e.target && e.target.closest && e.target.closest('[data-ps-overlay]')) return;
     e.preventDefault();
     e.stopPropagation();
