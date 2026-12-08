@@ -6,7 +6,7 @@ import { state, toast } from '@/store/state';
 import { providers } from '@/store/provider';
 import { memories } from '@/store/memory';
 import { chatState, clearChat as clearChatTask, loadHistory, pendingRequirementChats, runningTasks, sendChat, stopChat } from '@/ai/chatTask';
-import type { ElementInfo } from '@/types';
+import type { AiEditReceipt, ElementInfo } from '@/types';
 import { canConnect } from '@/ai/client';
 import { buttonDeletionRequest } from '@/ai/pageEdit';
 
@@ -23,7 +23,7 @@ const props = defineProps<{
   restoringHistory: boolean;
   width?: number;
 }>();
-const emit = defineEmits<{ historyCommand: [direction: 'undo' | 'redo']; openPage: [pageId: string] }>();
+const emit = defineEmits<{ historyCommand: [direction: 'undo' | 'redo']; openPage: [pageId: string]; compare: [receipt: AiEditReceipt] }>();
 
 const scroller = ref<HTMLElement | null>(null);
 const showConfig = ref(false);
@@ -258,7 +258,7 @@ const candidateCount = computed(() => memories.candidates(props.projectId).lengt
           </div>
         </div>
 
-        <AiEditResult v-else-if="item.editReceipt" :receipt="item.editReceipt" :project-id="projectId" :locked="running || restoringHistory" @undo="emit('historyCommand', 'undo')" />
+        <AiEditResult v-else-if="item.editReceipt" :receipt="item.editReceipt" :project-id="projectId" :locked="running || restoringHistory" @undo="emit('historyCommand', 'undo')" @compare="emit('compare', $event)" />
         <div v-else class="tool">
           <span class="tool__dot" :class="'tool__dot--' + item.tool?.status" />
           <span class="tool__label">{{ item.tool?.label }}</span>
@@ -402,7 +402,7 @@ const candidateCount = computed(() => memories.candidates(props.projectId).lengt
 .chat__config { padding: 10px 12px; border-bottom: 1px solid var(--ps-border); background: var(--ps-surface-2); display: flex; flex-direction: column; gap: 6px; }
 .chat__provider { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ps-text-2); }
 
-.chat__scroll { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.chat__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 
 .chat__intro { text-align: center; padding: 18px 4px; }
 .chat__intro-icon {

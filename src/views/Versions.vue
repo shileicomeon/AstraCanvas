@@ -5,12 +5,12 @@ import Icon from '@/components/ui/Icon.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Presentation from '@/components/ui/Presentation.vue';
 import VersionThumbnail from '@/components/ui/VersionThumbnail.vue';
+import SnapshotPreview from '@/components/ui/SnapshotPreview.vue';
 import { changeSummary, revisionSources } from '@/lib/changeSummary';
 import PrototypeDiff from '@/components/ui/PrototypeDiff.vue';
 import { state, toast } from '@/store/state';
 import { pages, revisions } from '@/store/project';
 import { pageDocuments } from '@/store/pageDocument';
-import { snapshotDocument, sanitizeForEdit } from '@/editor/sanitize';
 import { formatDate } from '@/lib/format';
 import { withReviewAppendix } from '@/lib/exportHtml';
 import { annotations } from '@/store/annotation';
@@ -50,6 +50,21 @@ const selectedReleasePage = computed(() => releasePageList.value.find((page) => 
 const previewHtml = computed(() => activeTab.value === 'pages'
   ? selectedRevision.value?.html ?? ''
   : selectedReleasePage.value?.html ?? '');
+const previewPages = computed(() => {
+  if (activeTab.value === 'releases') return releasePageList.value;
+  const selected = selectedRevision.value;
+  if (!selected) return [];
+  return pageList.value.flatMap(page => {
+    if (page.id === selected.pageId) return [selected];
+    const records = pages.pageRevisions(page.id);
+    const revision = records.find(item => item.createdAt <= selected.createdAt) ?? records.at(-1);
+    return revision ? [revision] : [];
+  });
+});
+function navigatePreview(id: string) {
+  if (activeTab.value === 'releases') selectReleasePage(id);
+  else selectRevision(id);
+}
 const selectedLabel = computed(() => activeTab.value === 'pages'
   ? selectedRevision.value ? `${selectedRevision.value.versionLabel} · ${selectedRevision.value.message}` : '选择一个页面版本'
   : selectedReleasePage.value ? `${selectedRelease.value?.version ?? ''} · ${selectedReleasePage.value.pageName}` : '选择一个发布快照');
@@ -339,7 +354,9 @@ function exportCurrent() {
               :after-document="compareRevision ? compareRevision.documentation : pageDocuments.forPage(selectedPage.id)"
             />
           </template>
-          <iframe v-else-if="previewHtml" :srcdoc="snapshotDocument(sanitizeForEdit(previewHtml))" :key="activeTab === 'pages' ? selectedRevisionId : selectedReleasePage?.id" class="history-preview__frame" sandbox="" :title="selectedLabel" />
+          <SnapshotPreview v-else-if="previewHtml" :html="previewHtml"
+            :page-id="activeTab === 'pages' ? selectedRevisionId : selectedReleasePage?.id"
+            :pages="previewPages" class="history-preview__frame" :title="selectedLabel" @navigate="navigatePreview" />
           <div v-else class="history-preview__empty">
             <Icon name="eye" :size="25" />
             <strong>选择一条记录查看内容</strong>

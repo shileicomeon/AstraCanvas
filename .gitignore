@@ -4,3 +4,8 @@ dist/
 *.local
 *.log
 .vite/
+.playwright-mcp/
+.serena/
+.env
+.env.*
+!.env.example

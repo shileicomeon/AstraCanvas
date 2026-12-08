@@ -6,6 +6,7 @@ import Modal from '@/components/ui/Modal.vue';
 import ProjectRenameModal from '@/components/ProjectRenameModal.vue';
 import MarkdownPreview from '@/components/ui/MarkdownPreview.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import PrototypeDiff from '@/components/ui/PrototypeDiff.vue';
 import PageTree from '@/editor/PageTree.vue';
 import Inspector from '@/editor/Inspector.vue';
 import AiChat from '@/editor/AiChat.vue';
@@ -29,7 +30,7 @@ import { DEFAULT_HTML, ensureElementIds } from '@/lib/html';
 import { buildMarkdownExport, markdownFileName, type MarkdownExportPage } from '@/lib/exportMarkdown';
 import { buildPrototypeFiles, prototypeFolderName, writePrototypeFiles, zipPrototypeFiles } from '@/lib/prototypeExport';
 import { importDirectoryPrototype, importZipPrototype } from '@/lib/zipImport';
-import type { DocumentBinding, ElementInfo, SelectOptions } from '@/types';
+import type { AiEditReceipt, DocumentBinding, ElementInfo, SelectOptions } from '@/types';
 
 const props = defineProps<{ projectId: string; pageId?: string }>();
 const router = useRouter();
@@ -44,20 +45,26 @@ const showAnnotations = ref(state.settings.editor.showAnnotations !== false);
 const commentsOpen = ref(false);
 const compact = ref(false);
 const narrowPanel = ref<'pages' | 'details' | null>(null);
+const compareReceipt = ref<AiEditReceipt | null>(null);
+const compareExpanded = ref(false);
+const compareWidth = ref(1280);
+watch(activePageId, () => { compareReceipt.value = null; compareExpanded.value = false; });
+
+function openComparison(receipt: AiEditReceipt) {
+  if (receipt.pageId !== activePageId.value) return;
+  compareWidth.value = viewport.value === 'mobile' ? 390 : viewport.value === 'tablet' ? 834 : Math.max(1280, canvasSize.value.width);
+  compareReceipt.value = receipt;
+  compareExpanded.value = false;
+  if (compact.value) narrowPanel.value = null;
+}
 type DetailTab = 'ai' | 'inspector' | 'annotations' | 'documentation' | 'history';
-let rememberedTab: DetailTab = 'ai';
-try {
-  const saved = localStorage.getItem('productspace.editor.panel');
-  if (['ai', 'inspector', 'annotations', 'documentation', 'history'].includes(saved ?? '')) rememberedTab = saved as DetailTab;
-} catch {}
-const rightTab = ref<DetailTab>(rememberedTab);
+const rightTab = ref<DetailTab>('ai');
 showInspector.value = rightTab.value === 'inspector';
 commentsOpen.value = rightTab.value === 'annotations';
 showChat.value = rightTab.value === 'ai';
 const panelVisible = ref(true);
-watch(rightTab, tab => {
+watch(rightTab, () => {
   panelVisible.value = true;
-  try { localStorage.setItem('productspace.editor.panel', tab); } catch {}
 });
 const detailsOpen = computed(() => panelVisible.value && (rightTab.value === 'ai' || !!activePageId.value));
 const editMode = ref<'design' | 'preview'>('preview');
@@ -71,7 +78,7 @@ const overlayChatQuery = window.matchMedia('(max-width: 759px)');
 
 function syncCompact() {
   compact.value = compactQuery.matches;
-  narrowPanel.value = null;
+  narrowPanel.value = compact.value && panelVisible.value ? 'details' : null;
 }
 
 function togglePanel(panel: 'pages' | 'inspector' | 'annotations' | 'ai' | 'history') {
@@ -378,7 +385,7 @@ watch(canvasWrap, (wrap, _, onCleanup) => {
   if (!wrap) return;
   const observer = new ResizeObserver(([entry]) => {
     const { width, height } = entry.contentRect;
-    canvasSize.value = { width: Math.max(1, width), height: Math.max(320, height) };
+    canvasSize.value = { width: Math.max(1, width), height: Math.max(1, height) };
   });
   observer.observe(wrap);
   onCleanup(() => observer.disconnect());
@@ -464,6 +471,12 @@ function togglePresentation() {
 
 function onPresentationKeydown(e: KeyboardEvent) {
   if (e.target instanceof Element && e.target.closest('dialog[open], [role="dialog"]')) return;
+  if (e.key === 'Escape' && compareReceipt.value) {
+    e.preventDefault();
+    compareReceipt.value = null;
+    compareExpanded.value = false;
+    return;
+  }
   if (e.key === 'Escape' && requirementMode.value && !e.defaultPrevented) {
     setRequirementMode(false);
     return;
@@ -1222,7 +1235,7 @@ function onImportFile(ev: Event) {
               <button v-if="!pageChat.savingDraft" class="ps-btn ps-btn--ghost ps-btn--sm" @click="stopCanvasTask">停止</button>
             </div>
           </div>
-          <div ref="canvasWrap" class="canvas-wrap">
+          <div ref="canvasWrap" class="canvas-wrap" :inert="!!compareReceipt">
             <div class="canvas-stage" :style="canvasDimensions">
               <div class="canvas-frame">
                 <iframe
@@ -1262,9 +1275,22 @@ function onImportFile(ev: Event) {
             </button>
           </form>
         </template>
+        <Teleport to="body" :disabled="!compareExpanded">
+        <section v-if="compareReceipt" class="canvas-comparison" :class="{ 'canvas-comparison--expanded': compareExpanded }" aria-label="AI 修改前后对比">
+          <header class="canvas-comparison__head">
+            <strong>本轮修改对比</strong>
+            <div class="ps-row ps-gap-6">
+              <button class="ps-btn ps-btn--sm" :aria-pressed="compareExpanded" @click="compareExpanded = !compareExpanded">{{ compareExpanded ? '收起' : '全屏查看' }}</button>
+              <button class="ps-btn ps-btn--sm" @click="compareReceipt = null; compareExpanded = false">退出对比</button>
+            </div>
+          </header>
+          <PrototypeDiff :before="compareReceipt.before" :after="compareReceipt.after" before-label="修改前" after-label="本轮修改后"
+            :before-document="compareReceipt.beforeDocument" :after-document="compareReceipt.afterDocument" :preview-width="compareWidth" />
+        </section>
+        </Teleport>
       </section>
 
-      <button v-if="compact && narrowPanel" class="panel-backdrop"  type="button" tabindex="-1" aria-label="关闭面板" @click="closePanel" />
+      <button v-if="compact && narrowPanel" class="panel-backdrop" type="button" tabindex="-1" aria-label="关闭面板" @click="narrowPanel = null" />
       <div v-if="!compact && detailsOpen" class="resizer resizer--right" @mousedown="(e) => startResizePanel(e, rightTab === 'inspector' ? 'insp' : 'document')" />
       <aside v-if="detailsOpen && (presenting || !compact || narrowPanel === 'details')" class="right" :style="{ width: (rightTab === 'inspector' ? inspWidth : documentWidth) + 'px' }">
         <nav class="right__tabs" aria-label="页面详情">
@@ -1288,6 +1314,7 @@ function onImportFile(ev: Event) {
         :restoring-history="restoringHistory"
         @open-page="selectPage"
         @history-command="changeHistory"
+        @compare="openComparison"
         :width="documentWidth"
       />
         <PageHistoryPanel v-if="rightTab === 'history' && activePage" :project-id="projectId" :page-id="activePage.id" :flush-draft="saveBeforeLeaving" :locked="historyLocked" @restored="loadPage(activePage)" @close="closePanel" />
@@ -1467,7 +1494,7 @@ function onImportFile(ev: Event) {
 
 .bar__document-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
 
-.editor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ps-bg); }
+.editor { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--ps-bg); }
 .editor--presenting { position: fixed; inset: 0; z-index: 99999; background: #fff; }
 .editor--presenting .right { position:static; flex:none; max-width:40vw; }
 .editor--presenting .canvas-wrap { padding: 0; scrollbar-gutter: auto; }
@@ -1503,8 +1530,12 @@ function onImportFile(ev: Event) {
 .zoom-control { width: 74px; height: 32px; font-size: 12px; padding-left: 7px; background-position: right 6px center; padding-right: 19px; }
 .ps-radio { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .body { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
-.canvas-area { container-type: inline-size; position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background-color: var(--ps-canvas); background-image: radial-gradient(var(--ps-canvas-dot) .8px, transparent .8px); background-size: 16px 16px; }
+.canvas-area { container-type: inline-size; position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background-color: var(--ps-canvas); background-image: radial-gradient(var(--ps-canvas-dot) .8px, transparent .8px); background-size: 16px 16px; }
 .canvas-empty { flex: 1; }
+.canvas-comparison { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; background: var(--ps-surface); }
+.canvas-comparison--expanded { position: fixed; z-index: 100001; }
+.canvas-comparison__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--ps-border); }
+.canvas-comparison__head strong { font-size: 13px; }
 
 .mode-state { font-family: var(--ps-mono); font-size: 11px; color: var(--ps-text-2); }
 .canvas-wrap { flex: 1; min-height: 0; overflow: auto; padding: 16px; scrollbar-gutter: stable; }
@@ -1523,8 +1554,8 @@ function onImportFile(ev: Event) {
 .selection-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; background: var(--ps-surface); border-bottom: 1px solid var(--ps-border); font-size: 12px; }
 .selection-tools strong { max-width: 180px; margin-right: 6px; }
 .presentation-tools { position: absolute; top: 10px; right: 18px; z-index: 3; display: flex; gap: 6px; padding: 4px; border: 1px solid var(--ps-border); border-radius: 8px; background: var(--ps-surface); box-shadow: var(--ps-shadow-md); }
-.right { flex: none; display: flex; flex-direction: column; background: var(--ps-surface); border-left: 1px solid var(--ps-border); }
-.right__tabs { display: flex; gap: 3px; padding: 8px; border-bottom: 1px solid var(--ps-border); }
+.right { flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--ps-surface); border-left: 1px solid var(--ps-border); }
+.right__tabs { display: flex; flex: none; gap: 3px; padding: 8px; border-bottom: 1px solid var(--ps-border); }
 .right__tab { height: 29px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; color: var(--ps-text-2); }
 .right__tab[aria-pressed='true'] { background: var(--ps-brand-soft); color: var(--ps-brand); font-weight: 650; }
 .right__tab:hover { background: var(--ps-surface-3); }
@@ -1536,7 +1567,7 @@ function onImportFile(ev: Event) {
 .editor--compact .panel-backdrop { position: absolute; display: block; z-index: 4; inset: 0; border: 0; background: var(--ps-overlay); }
 .editor--compact :is(.right, :deep(.tree)) { position: absolute; z-index: 5; inset: 0 0 0 auto; max-width: min(calc(100% - 32px), 400px); height: 100%; box-shadow: var(--ps-shadow-lg); }
 .editor--compact :deep(.tree) { left: 0; right: auto; }
-.editor--compact .right :deep(.chat) { position: static; max-width: none; height: 100%; box-shadow: none; }
+.editor--compact .right :deep(.chat) { position: static; max-width: none; box-shadow: none; }
 @container (max-width: 900px) {
   .canvas-controls__edit button[title="导入 HTML"] span { display: none; }
 }
